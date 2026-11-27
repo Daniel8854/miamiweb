@@ -369,6 +369,14 @@
   .etq.favorito{ background:color-mix(in srgb, var(--oro) 22%, transparent); color:var(--oro); }
   .etq.promocion{ background:color-mix(in srgb, var(--acento) 18%, transparent); color:var(--acento); }
   .etq.nuevo{ background:color-mix(in srgb, var(--acento-2) 18%, transparent); color:var(--acento-2); }
+  /* Agotado (se marca desde el panel) */
+  .etq.agotado{ background:#dc2626; color:#fff; }
+  .plato.agotado .foto img{ filter:grayscale(1); opacity:.6; }
+  .plato.agotado h3, .plato.agotado .precio{ opacity:.55; }
+  .plato.agotado .precio{ text-decoration:line-through; }
+  /* Firma */
+  .hecho-por{ margin-top:18px; font-size:.72rem; opacity:.6; letter-spacing:.04em; }
+  .hecho-por a{ color:inherit; font-weight:700; text-decoration:none; border-bottom:1px solid currentColor; }
 
   /* Promociones: tarjetas con acento sutil */
   .seccion.destacada .plato{
@@ -613,8 +621,12 @@
       <a class="accion borde" href="index.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9.5h12V10"/></svg>Inicio</a>
     </div>
     <p class="direccion">Cl. 1 #6-2, Buenaventura, Valle del Cauca</p>
+    <p class="hecho-por">Hecho por <a href="https://saenzdeluxe.site" target="_blank" rel="noopener">Saenz Deluxe</a></p>
   </footer>
 </div>
+
+<!-- Menú en vivo desde el panel de Saenz Deluxe (si no carga, se usa el menú guardado abajo) -->
+<script src="https://panel.srv2179946.hstgr.cloud/menu.js"></script>
 
 <script>
 'use strict';
@@ -712,8 +724,12 @@ function formatearPrecio(v){
   if(/^\d+$/.test(digitos)) return '$' + Number(digitos).toLocaleString('es-CO');
   return s;
 }
+// Descripciones que llegan del panel (tienen prioridad sobre CATEGORIA_META)
+let DESC_PANEL = {};
 function metaDe(cat){
-  return CATEGORIA_META[String(cat).trim().toLowerCase()] || { desc:'' };
+  const k = String(cat).trim().toLowerCase();
+  if(k in DESC_PANEL) return { desc: DESC_PANEL[k] || '' };
+  return CATEGORIA_META[k] || { desc:'' };
 }
 
 // Acepta la columna de imagen con varios nombres: "imagen url",
@@ -808,7 +824,7 @@ function renderizar(datos){
       const imagen = imagenDe(item);
       const inicial = esc((String(item.nombre || '?').trim().charAt(0) || '?').toUpperCase());
       const art = document.createElement('article');
-      art.className = 'plato';
+      art.className = 'plato' + (item.agotado ? ' agotado' : '');
       art.dataset.tags = tags;
       art.style.transitionDelay = (iItem % 6) * 55 + 'ms';
       // Busca por nombre, descripción Y categoría, sin importar tildes
@@ -827,7 +843,7 @@ function renderizar(datos){
             <span class="precio">${esc(formatearPrecio(item.precio))}</span>
           </div>
           ${item.descripcion ? `<p class="plato-desc">${esc(item.descripcion)}</p>` : ''}
-          ${tags ? `<div class="etiquetas">${tags.split(/\s+/).filter(Boolean).map(t =>
+          ${tags || item.agotado ? `<div class="etiquetas">${item.agotado ? '<span class="etq agotado">agotado</span>' : ''}${tags.split(/\s+/).filter(Boolean).map(t =>
             `<span class="etq ${esc(t)}">${t === 'promocion' ? 'promoción' : esc(t)}</span>`).join('')}</div>` : ''}
         </div>`;
       lista.appendChild(art);
@@ -964,7 +980,7 @@ function pasoDos(tipo){
 
 function sugerir(){
   let candidatos = platosData.filter(p =>
-    String(p.nombre || '').trim() &&
+    String(p.nombre || '').trim() && !p.agotado &&
     String(p.categoria || '').trim().toLowerCase() !== 'promociones'
   );
   if(ultimasCats){
@@ -1034,7 +1050,39 @@ function usarDatos(datos){
   renderizar(datos);
   aplicarFiltros();
 }
+// 1) Se pinta al instante con el menú guardado (respaldo).
+// 2) Se reemplaza por el menú del panel de Saenz Deluxe y se actualiza solo cuando cambia.
 usarDatos(MENU_ITEMS());
+
+const NEGOCIO_PANEL = 'miami-gastrobar';
+function desdePanel(menu){
+  const etq = {};
+  (menu.etiquetas || []).forEach(t => { etq[t.id] = normalizar(t.nombre).replace(/[^a-z0-9]+/g, '-'); });
+  DESC_PANEL = {};
+  const filas = [];
+  (menu.categorias || []).forEach(c => {
+    DESC_PANEL[String(c.nombre).trim().toLowerCase()] = c.descripcion || '';
+    c.productos.forEach(p => filas.push({
+      categoria: c.nombre,
+      nombre: p.nombre,
+      descripcion: p.descripcion || '',
+      precio: p.precio == null ? '' : p.precio,
+      etiquetas: (p.etiquetas || []).map(id => etq[id]).filter(Boolean).join(' '),
+      imagen: p.imagen_thumb_url || p.imagen_url || '',
+      agotado: p.disponible === false
+    }));
+  });
+  return filas;
+}
+function refrescarDesdePanel(menu){
+  const q = document.getElementById('buscarInput').value;
+  usarDatos(desdePanel(menu));
+  if(q) aplicarFiltros();
+}
+if(window.SaenzMenu){
+  SaenzMenu.cargar(NEGOCIO_PANEL).then(refrescarDesdePanel).catch(() => { /* queda el respaldo */ });
+  SaenzMenu.escuchar(NEGOCIO_PANEL, refrescarDesdePanel);
+}
 
 /* ============ MENÚ — fuente única de verdad ============ */
 // Editar acá directamente: agregar/quitar platos, cambiar precios,
